@@ -26,14 +26,17 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -57,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +85,11 @@ import com.yourname.xiaocan.ui.theme.XiaoChanTheme
 import com.yourname.xiaocan.ui.theme.xiaoChanColors
 import com.yourname.xiaocan.ui.viewmodel.MainViewModel
 import com.yourname.xiaocan.ui.viewmodel.MineViewModel
+import com.yourname.xiaocan.util.AppUpdateChecker
+import com.yourname.xiaocan.util.AppUpdateInfo
+import com.yourname.xiaocan.util.UpdateCheckResult
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private data class NavItem(
     val route: String,
@@ -147,6 +156,41 @@ class MainActivity : ComponentActivity() {
         val config by viewModel.config.collectAsState()
         var selectedIndex by remember { mutableIntStateOf(0) }
         var showHistory by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        val currentVersionName = remember { AppUpdateChecker.getInstalledVersionName(this@MainActivity) }
+        var pendingUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+        var isCheckingUpdate by remember { mutableStateOf(false) }
+
+        // 启动后延迟静默检查一次 GitHub Releases 更新（内置 12 小时冷却与忽略版本记忆）
+        LaunchedEffect(Unit) {
+            if (AppUpdateChecker.shouldAutoCheck(this@MainActivity)) {
+                delay(1_200)
+                when (val res = AppUpdateChecker.checkLatest(this@MainActivity)) {
+                    is UpdateCheckResult.Available -> {
+                        if (!AppUpdateChecker.isVersionIgnored(this@MainActivity, res.info.tagName)) {
+                            pendingUpdate = res.info
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
+        fun checkUpdateManually() {
+            if (isCheckingUpdate) return
+            isCheckingUpdate = true
+            scope.launch {
+                val res = AppUpdateChecker.checkLatest(this@MainActivity)
+                isCheckingUpdate = false
+                when (res) {
+                    is UpdateCheckResult.Available -> pendingUpdate = res.info
+                    is UpdateCheckResult.UpToDate ->
+                        snackbarHostState.showSnackbar("当前已是最新版本（v${res.currentVersion}）")
+                    is UpdateCheckResult.Error ->
+                        snackbarHostState.showSnackbar("检查更新失败：${res.message}")
+                }
+            }
+        }
 
         val isRefreshingOrders by viewModel.isRefreshingOrders.collectAsState()
         val grabbingId by viewModel.grabbingId.collectAsState()
@@ -228,6 +272,9 @@ class MainActivity : ComponentActivity() {
                         onReorderLocations = { viewModel.reorderLocations(it) },
                         onSearchAddress = { keyword -> viewModel.searchAddress(keyword) },
                         onTestReminder = { viewModel.testVoucherReminder() },
+                        currentVersionName = currentVersionName,
+                        isCheckingUpdate = isCheckingUpdate,
+                        onCheckUpdate = { checkUpdateManually() },
                     )
                 }
 
@@ -306,6 +353,121 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
+
+                // GitHub Releases 新版本更新提示弹窗
+                pendingUpdate?.let { update ->
+                    AlertDialog(
+                        onDismissRequest = { pendingUpdate = null },
+                        icon = {
+                            Icon(
+                                Icons.Filled.SystemUpdate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        },
+                        title = { Text("发现新版本", fontWeight = FontWeight.SemiBold) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            "v$currentVersionName → v${update.versionName}",
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            style = TnumStyle,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        val meta = listOf(update.matchedAbi, update.sizeText)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" · ")
+                                        if (meta.isNotBlank()) {
+                                            Text(
+                                                meta,
+                                                fontSize = 11.5.sp,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            )
+                                        }
+                                    }
+                                }
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(170.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .padding(12.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                    ) {
+                                        Text(
+                                            update.notes,
+                                            fontSize = 12.5.sp,
+                                            lineHeight = 18.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        "忽略此版本",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                AppUpdateChecker.ignoreVersion(this@MainActivity, update.tagName)
+                                                pendingUpdate = null
+                                            }
+                                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    )
+                                    Text(
+                                        "查看 Release 页面 ›",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                openExternalUrl(update.releaseUrl)
+                                            }
+                                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    val url = update.downloadUrl
+                                    pendingUpdate = null
+                                    openExternalUrl(url)
+                                },
+                                shape = RoundedCornerShape(50),
+                            ) {
+                                Text("下载更新")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { pendingUpdate = null }) {
+                                Text("稍后")
+                            }
+                        },
+                    )
+                }
             }
         }
 
@@ -342,6 +504,17 @@ class MainActivity : ComponentActivity() {
                 putExtra(OrderWebActivity.EXTRA_XC_STORE_ID, order.storeId)
             }
         )
+    }
+
+    private fun openExternalUrl(url: String) {
+        try {
+            startActivity(
+                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        } catch (_: Exception) {
+        }
     }
 
     private fun requestIgnoreBatteryOptimizations() {

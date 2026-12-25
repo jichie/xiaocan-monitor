@@ -67,6 +67,9 @@ fun ConfigScreen(
     onReorderLocations: (List<LocationEntity>) -> Unit,
     onSearchAddress: suspend (String) -> List<AddressResult>,
     onTestReminder: () -> Unit = {},
+    currentVersionName: String = "",
+    isCheckingUpdate: Boolean = false,
+    onCheckUpdate: () -> Unit = {},
 ) {
     // 常用地址分区默认折叠：多数时候改的是筛选/推送等参数，地址只是偶尔维护
     var locExpanded by rememberSaveable { mutableStateOf(false) }
@@ -423,10 +426,13 @@ fun ConfigScreen(
             SystemCard(
                 themeMode = cfg.themeMode,
                 useRoot = uR,
+                currentVersionName = currentVersionName,
+                isCheckingUpdate = isCheckingUpdate,
                 onRootToggle = { uR = it },
                 onThemeClick = { showThemePicker = true },
                 onBatteryClick = onRequestBatteryOptimization,
                 onExactAlarmClick = onRequestExactAlarm,
+                onCheckUpdate = onCheckUpdate,
             )
 
             Spacer(Modifier.height(18.dp))
@@ -1209,10 +1215,13 @@ private fun VipToggleRow(
 private fun SystemCard(
     themeMode: ThemeMode,
     useRoot: Boolean,
+    currentVersionName: String,
+    isCheckingUpdate: Boolean,
     onRootToggle: (Boolean) -> Unit,
     onThemeClick: () -> Unit,
     onBatteryClick: () -> Unit,
     onExactAlarmClick: () -> Unit,
+    onCheckUpdate: () -> Unit,
 ) {
     SettingsCard {
         SystemActionRow(
@@ -1247,6 +1256,19 @@ private fun SystemCard(
             subtitle = "IP 被封时自动切换流量，需 Root 权限",
             checked = useRoot,
             onCheckedChange = onRootToggle,
+        )
+
+        HairlineDivider()
+
+        SystemActionRow(
+            title = "检查更新",
+            subtitle = if (currentVersionName.isNotBlank()) {
+                "当前版本 v$currentVersionName · GitHub Releases"
+            } else {
+                "检查 GitHub Releases 最新版本"
+            },
+            actionLabel = if (isCheckingUpdate) "检查中" else "检查",
+            onClick = onCheckUpdate,
         )
     }
 }

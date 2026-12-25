@@ -13,8 +13,8 @@ android {
         applicationId = "com.yourname.xiaocan"
         minSdk = 26
         targetSdk = 34
-        versionCode = 433
-        versionName = "4.33"
+        versionCode = 434
+        versionName = "4.34"
     }
 
     buildTypes {
