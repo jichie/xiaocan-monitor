@@ -1,0 +1,26 @@
+# Gradle / Android build artifacts
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.ap_
+*.aab
+*.dex
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+local.properties
+
+# Keystores & secrets (NEVER commit)
+*.jks
+*.keystore
+keystore.properties
+*headers*.json
+*headers*.txt
+xiaocan_headers.*
+*.env
+.env*
