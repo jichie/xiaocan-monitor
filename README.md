@@ -5,6 +5,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/jichie/xiaocan-monitor/releases"><img src="https://img.shields.io/github/v/release/jichie/xiaocan-monitor?color=0EA586&style=flat-square&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-0EA586?style=flat-square" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Kotlin-2.1.0-7F52FF?style=flat-square" alt="Kotlin 2.1.0" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square" alt="Jetpack Compose" />
@@ -154,7 +155,18 @@ xiaocan-monitor/
     └── screenshots/                 # 应用展示截图
 ```
 
-### 编译方式
+### 直接下载安装包
+
+前往 [GitHub Releases](https://github.com/jichie/xiaocan-monitor/releases) 下载对应架构的 APK：
+
+| 文件名 | 适用设备 |
+| :--- | :--- |
+| `xiaocan-monitor-v*-arm64-v8a.apk` | **主流 64 位 Android 手机（绝大多数用户推荐）** |
+| `xiaocan-monitor-v*-armeabi-v7a.apk` | 较老的 32 位 ARM Android 设备 |
+| `xiaocan-monitor-v*-x86_64.apk` | Android 模拟器 / x86_64 平板 / WSA |
+| `xiaocan-monitor-v*-universal.apk` | 全架构通用包（不确定设备架构时选此包） |
+
+### 自行编译
 
 需要 JDK 17 与 Android SDK（`compileSdk = 34`，`minSdk = 26`）：
 
@@ -162,8 +174,11 @@ xiaocan-monitor/
 # Debug 包
 ./gradlew assembleDebug
 
-# Release 未签名包（产物位于 app/build/outputs/apk/release/）
+# Release 未签名包（单包，产物位于 app/build/outputs/apk/release/）
 ./gradlew assembleRelease
+
+# Release 多架构分包（arm64-v8a / armeabi-v7a / x86_64 / universal）
+./gradlew assembleRelease -PabiSplits
 ```
 
 ---
