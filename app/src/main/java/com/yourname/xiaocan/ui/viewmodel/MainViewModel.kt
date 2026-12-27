@@ -624,24 +624,25 @@ class MainViewModel(
                     _events.emit("该活动已在待抢列表中")
                     return@launch
                 }
+                // 已到执行点时日志提示；统一交给 PendingGrabScheduler 单路执行，避免与 grabOrderInternal 并发双发
+                val parts = promo.startTime.split(":")
+                val startHour = parts.getOrNull(0)?.toIntOrNull()
+                val startMinute = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                if (startHour != null) {
+                    val now = java.util.Calendar.getInstance()
+                    val nowMin = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE)
+                    val startMin = startHour * 60 + startMinute
+                    val effMin = startMin - (if (useAdvance) 30 else 0)
+                    if (nowMin >= effMin) {
+                        val advance = useAdvance && nowMin < startMin
+                        LogBuffer.log(
+                            if (advance) "⏰ 已进入超前券窗口，立即提交调度: ${promo.name}"
+                            else "⏰ 预约时间已过，立即提交调度: ${promo.name}"
+                        )
+                    }
+                }
                 // 立即调度（进程级单例，无需开启监控；进程被杀由闹钟兜底）
                 com.yourname.xiaocan.service.PendingGrabScheduler.ensureScheduledAsync(appContext)
-                // 已到执行点则立即执行一次：普通任务=开始时间已过；超前任务=已进入前 30 分钟窗口
-                val parts = promo.startTime.split(":")
-                val startHour = parts.getOrNull(0)?.toIntOrNull() ?: return@launch
-                val startMinute = parts.getOrNull(1)?.toIntOrNull() ?: 0
-                val now = java.util.Calendar.getInstance()
-                val nowMin = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE)
-                val startMin = startHour * 60 + startMinute
-                val effMin = startMin - (if (useAdvance) 30 else 0)
-                if (nowMin >= effMin) {
-                    val advance = useAdvance && nowMin < startMin
-                    LogBuffer.log(
-                        if (advance) "⏰ 已进入超前券窗口，立即报名: ${promo.name}"
-                        else "⏰ 预约时间已过，立即执行: ${promo.name}"
-                    )
-                    grabOrderInternal(promo, advance, redPackId)
-                }
             } catch (e: Exception) {
                 _events.emit("添加失败: ${e.message}")
             }
@@ -653,6 +654,7 @@ class MainViewModel(
         viewModelScope.launch {
             try {
                 repository.removePendingGrab(entity)
+                com.yourname.xiaocan.service.PendingGrabScheduler.ensureScheduledAsync(appContext, allowCatchUp = false)
                 _events.emit("已取消待抢：${entity.name}")
             } catch (e: Exception) {
                 _events.emit("取消失败: ${e.message}")

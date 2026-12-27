@@ -32,11 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -67,7 +69,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -97,6 +102,10 @@ private data class NavItem(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 )
+
+private const val PREFS_PROMPTS = "app_prompts_prefs"
+private const val KEY_DISCLAIMER_ACCEPTED = "disclaimer_accepted_v1"
+private const val KEY_MONITOR_RISK_ACCEPTED = "monitor_risk_accepted_v1"
 
 // 底部导航保持 4 个 tab：监控 / 活动 / 我的 / 设置
 private val navItems = listOf(
@@ -157,6 +166,11 @@ class MainActivity : ComponentActivity() {
         var selectedIndex by remember { mutableIntStateOf(0) }
         var showHistory by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
+        val promptPrefs = remember { getSharedPreferences(PREFS_PROMPTS, MODE_PRIVATE) }
+        var showDisclaimer by remember {
+            mutableStateOf(!promptPrefs.getBoolean(KEY_DISCLAIMER_ACCEPTED, false))
+        }
+        var showMonitorRiskDialog by remember { mutableStateOf(false) }
         val currentVersionName = remember { AppUpdateChecker.getInstalledVersionName(this@MainActivity) }
         var pendingUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
         var isCheckingUpdate by remember { mutableStateOf(false) }
@@ -221,7 +235,13 @@ class MainActivity : ComponentActivity() {
                 when (selectedIndex) {
                     0 -> DashScreen(
                         state = dashboardState,
-                        onStart = { viewModel.startService() },
+                        onStart = {
+                            if (promptPrefs.getBoolean(KEY_MONITOR_RISK_ACCEPTED, false)) {
+                                viewModel.startService()
+                            } else {
+                                showMonitorRiskDialog = true
+                            }
+                        },
                         onStop = { viewModel.stopService() },
                         onShowHistory = { showHistory = true },
                         onClearLogs = { viewModel.clearLogs() }
@@ -354,8 +374,139 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                // 首次进入免责声明弹窗（文案与 README 保持一致）
+                if (showDisclaimer) {
+                    AlertDialog(
+                        onDismissRequest = {},
+                        icon = {
+                            Icon(
+                                Icons.Filled.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        },
+                        title = { Text("免责声明", fontWeight = FontWeight.SemiBold) },
+                        text = {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ) {
+                                Text(
+                                    text = "本项目仅供个人学习、研究与自用效率辅助，请遵守相关平台服务协议，切勿用于任何商业用途、恶意刷单或侵害他人权益的行为。使用本项目产生的任何风险由使用者自行承担。",
+                                    fontSize = 13.sp,
+                                    lineHeight = 20.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(13.dp),
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    promptPrefs.edit().putBoolean(KEY_DISCLAIMER_ACCEPTED, true).apply()
+                                    showDisclaimer = false
+                                },
+                                shape = RoundedCornerShape(50),
+                            ) {
+                                Text("同意并继续")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { finish() }) {
+                                Text("退出")
+                            }
+                        },
+                    )
+                }
+
+                // 首次点击「开始监控」频率与风控提示弹窗（文案与 README 保持一致）
+                if (showMonitorRiskDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showMonitorRiskDialog = false },
+                        icon = {
+                            Icon(
+                                Icons.Filled.WarningAmber,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        },
+                        title = { Text("频率与风控提示", fontWeight = FontWeight.SemiBold) },
+                        text = {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .padding(13.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = buildAnnotatedString {
+                                            append("• 监控支持自定义刷新频率（轮询间隔），")
+                                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) {
+                                                append("请勿设置过快")
+                                            }
+                                            append("，刷新过频容易触发平台 IP 风控 / 403 限流（建议结合需要设置合理间隔，并按需开启「Feed 推荐补充」）。")
+                                        },
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 19.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = buildAnnotatedString {
+                                            append("• ")
+                                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) {
+                                                append("推荐使用手机移动流量")
+                                            }
+                                            append("运行监控；如设备已 Root，也可在设置中开启「Root 自动切网」以在风控时自动换网恢复。")
+                                        },
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 19.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = buildAnnotatedString {
+                                            append("• 若不慎触发 IP 风控，")
+                                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) {
+                                                append("一般等待数小时后会自动解除")
+                                            }
+                                            append("，期间可暂停监控或切换网络环境。")
+                                        },
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 19.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    promptPrefs.edit().putBoolean(KEY_MONITOR_RISK_ACCEPTED, true).apply()
+                                    showMonitorRiskDialog = false
+                                    viewModel.startService()
+                                },
+                                shape = RoundedCornerShape(50),
+                            ) {
+                                Text("我知道了，开始监控")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showMonitorRiskDialog = false }) {
+                                Text("取消")
+                            }
+                        },
+                    )
+                }
+
                 // GitHub Releases 新版本更新提示弹窗
-                pendingUpdate?.let { update ->
+                if (!showDisclaimer && !showMonitorRiskDialog) pendingUpdate?.let { update ->
                     AlertDialog(
                         onDismissRequest = { pendingUpdate = null },
                         icon = {

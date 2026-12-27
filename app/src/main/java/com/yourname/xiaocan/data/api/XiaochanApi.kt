@@ -91,6 +91,22 @@ class XiaochanApi(
                 .build()
         }
 
+        /** 预热业务请求连接池（DNS/TCP/TLS 握手），供定时抢单到点前提前建连 */
+        fun warmConnection(): Long? {
+            return try {
+                val t0 = System.currentTimeMillis()
+                client.newCall(
+                    Request.Builder().url("https://gw.xiaocantech.com").head()
+                        .addHeader("User-Agent", "okhttp/4.12.0")
+                        .build()
+                ).execute().use {
+                    System.currentTimeMillis() - t0
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
         /** IP 被封时调用，驱逐所有连接使后续请求走新 SIM 卡 */
         fun evictConnectionPool() {
             connectionPool.evictAll()
